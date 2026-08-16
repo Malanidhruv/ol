@@ -17,7 +17,7 @@ except ImportError:
 
 # ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Harion Research – Offer Letter Generator",
+    page_title="OL",
     page_icon="📄",
     layout="centered",
 )
