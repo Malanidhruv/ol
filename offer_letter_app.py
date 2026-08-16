@@ -33,7 +33,7 @@ def _require_admin_login() -> None:
 
     st.markdown(
         '<div class="main-card" style="max-width:420px;margin:3rem auto;">'
-        '<p class="brand-title" style="text-align:center;">📄 Harion Research</p>'
+        '<p class="brand-title" style="text-align:center;">📄 HR</p>'
         '<p class="brand-sub" style="text-align:center;margin-bottom:1.5rem;">'
         "HR Portal — sign in to continue</p></div>",
         unsafe_allow_html=True,
