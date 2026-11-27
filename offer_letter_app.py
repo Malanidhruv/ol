@@ -140,6 +140,7 @@ EQUITY_TEMPLATE_PATH          = os.path.join(os.path.dirname(__file__), "offer_l
 MARKETING_TEMPLATE_PATH       = os.path.join(os.path.dirname(__file__), "offer_letter_marketing_temp.docx")
 EQUITY_CERT_TEMPLATE_PATH     = os.path.join(os.path.dirname(__file__), "Cert.docx")
 MARKETING_CERT_TEMPLATE_PATH  = os.path.join(os.path.dirname(__file__), "Cert_marketing.docx")
+EQUITY_LIVE_PROJECT_CERT_TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), "Cert_live_project.docx")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -529,6 +530,197 @@ def render_certificate_form(role_title: str, template_path: str, key_prefix: str
         )
 
 
+def fill_live_project_cert_template(
+    template_path: str,
+    name: str,
+    college: str,
+    from_date: str,
+    to_date: str,
+    issue_date: str,
+    ref_no: str,
+    pronoun_obj: str = "him",
+    pronoun_pos: str = "his",
+) -> bytes:
+    """Fill the Live Project certificate template (uses named tokens).
+
+    Tokens: {{NAME}} {{COLLEGE}} {{FROM}} {{TO}} {{POS}} {{OBJ}}
+    The only bare {} is the issue date after "Date:".
+    """
+    from xml.sax.saxutils import escape
+
+    with open(template_path, "rb") as f:
+        docx_bytes = f.read()
+
+    with zipfile.ZipFile(io.BytesIO(docx_bytes), "r") as zin:
+        files = {n: zin.read(n) for n in zin.namelist()}
+
+    xml = files["word/document.xml"].decode("utf-8")
+    college_txt = f", a student of {college.strip()}," if college.strip() else ""
+    for token, value in {
+        "{{NAME}}": name,
+        "{{COLLEGE}}": college_txt,
+        "{{FROM}}": from_date,
+        "{{TO}}": to_date,
+        "{{POS}}": pronoun_pos,
+        "{{OBJ}}": pronoun_obj,
+    }.items():
+        xml = xml.replace(token, escape(value))
+    idx = xml.index("{}")
+    xml = xml[:idx] + escape(issue_date) + xml[idx + 2:]
+    files["word/document.xml"] = xml.encode("utf-8")
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for n, data in files.items():
+            zout.writestr(n, data)
+
+    return inject_ref_no(out.getvalue(), ref_no, insert_after_idx=2)
+
+
+def render_live_project_cert_form(role_title: str, template_path: str, key_prefix: str):
+    """Certificate form for Live Project completion (adds an optional college field)."""
+    st.markdown(
+        f"Fill in the details below to generate a personalised **{role_title} Live Project** "
+        "certificate as a PDF."
+    )
+
+    st.markdown('<p class="section-label">Student Full Name</p>', unsafe_allow_html=True)
+    cert_name = st.text_input(
+        "Student Full Name",
+        placeholder="e.g. Ananya Sharma",
+        label_visibility="collapsed",
+        key=f"{key_prefix}_cert_name",
+    )
+
+    st.markdown('<p class="section-label">College / Institution (optional)</p>', unsafe_allow_html=True)
+    cert_college = st.text_input(
+        "College / Institution",
+        placeholder="e.g. IPS Academy, Indore",
+        label_visibility="collapsed",
+        key=f"{key_prefix}_cert_college",
+    )
+
+    st.markdown('<p class="section-label">Gender (pronoun)</p>', unsafe_allow_html=True)
+    gender_choice = st.radio(
+        "Gender",
+        options=["Male (him/his)", "Female (her/her)"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key=f"{key_prefix}_gender",
+    )
+    pronoun_obj = "him" if gender_choice.startswith("Male") else "her"
+    pronoun_pos = "his" if gender_choice.startswith("Male") else "her"
+
+    col_from, col_to = st.columns(2)
+    with col_from:
+        st.markdown('<p class="section-label">Project From</p>', unsafe_allow_html=True)
+        cert_from = st.date_input(
+            "From",
+            value=date.today().replace(day=1),
+            label_visibility="collapsed",
+            format="DD/MM/YYYY",
+            key=f"{key_prefix}_cert_from",
+        )
+    with col_to:
+        st.markdown('<p class="section-label">Project To</p>', unsafe_allow_html=True)
+        cert_to = st.date_input(
+            "To",
+            value=date.today(),
+            label_visibility="collapsed",
+            format="DD/MM/YYYY",
+            key=f"{key_prefix}_cert_to",
+        )
+
+    st.markdown('<p class="section-label">Date of Issuance</p>', unsafe_allow_html=True)
+    cert_issue = st.date_input(
+        "Date of Issuance",
+        value=date.today(),
+        label_visibility="collapsed",
+        format="DD/MM/YYYY",
+        key=f"{key_prefix}_cert_issue",
+    )
+
+    fmt_from  = f"{ordinal(cert_from.day)} {cert_from.strftime('%B %Y')}"
+    fmt_to    = f"{ordinal(cert_to.day)} {cert_to.strftime('%B %Y')}"
+    fmt_issue = f"{ordinal(cert_issue.day)} {cert_issue.strftime('%B %Y')}"
+
+    if cert_name.strip():
+        college_html = (
+            f", a student of <strong>{cert_college.strip()}</strong>,"
+            if cert_college.strip() else ""
+        )
+        st.markdown(
+            f'<div class="preview-box"><strong>Preview snippet:</strong><br><br>'
+            f'<span style="color:#8ab4d4;font-size:.82rem;">Ref No.: HAR/XXXX/XXXX &nbsp;(generated on download)</span><br><br>'
+            f'Date: <strong>{fmt_issue}</strong><br><br>'
+            f'This is to certify that <strong>{cert_name}</strong>{college_html} has successfully completed '
+            f'the <strong>{role_title} Live Project</strong> from <strong>{fmt_from} to {fmt_to}</strong> '
+            f'with <strong>Harion Research</strong>.<br><br>'
+            f'During the project, <strong>{cert_name}</strong> worked on a real-market assignment covering '
+            f'company and industry analysis, financial statement analysis, valuation, and the preparation '
+            f'of an equity research report.<br><br>'
+            f'We wish <strong>{pronoun_obj}</strong> all the success for <strong>{pronoun_pos}</strong> future.</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.info("\U0001f446 Enter the student\u2019s name above to see a live preview.")
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    ss_pdf  = f"{key_prefix}_pdf_bytes"
+    ss_docx = f"{key_prefix}_docx_bytes"
+    ss_name = f"{key_prefix}_safe_name"
+
+    if st.button("\U0001f393 Generate Live Project Certificate PDF", key=f"{key_prefix}_cert_btn"):
+        if not cert_name.strip():
+            st.error("Please enter the student's name before generating.")
+        elif cert_to < cert_from:
+            st.error("'To' date must be on or after 'From' date.")
+        else:
+            ref_no = gen_ref_no()
+            with st.spinner("Filling certificate template and converting to PDF\u2026"):
+                docx_bytes = fill_live_project_cert_template(
+                    template_path,
+                    cert_name.strip(),
+                    cert_college,
+                    fmt_from,
+                    fmt_to,
+                    fmt_issue,
+                    ref_no,
+                    pronoun_obj,
+                    pronoun_pos,
+                )
+                pdf_bytes, pdf_err = docx_to_pdf(docx_bytes)
+
+            st.session_state[ss_pdf]  = pdf_bytes
+            st.session_state[ss_docx] = docx_bytes
+            st.session_state[ss_name] = cert_name.strip().replace(" ", "_")
+            st.session_state[ss_pdf + "_err"] = pdf_err
+
+    if st.session_state.get(ss_pdf):
+        st.markdown(
+            '<p class="success-badge">\u2705 Certificate ready for download!</p>',
+            unsafe_allow_html=True,
+        )
+        st.download_button(
+            label="\u2b07\ufe0f  Download Certificate PDF",
+            data=st.session_state[ss_pdf],
+            file_name=f"Live_Project_Certificate_{st.session_state[ss_name]}.pdf",
+            mime="application/pdf",
+            key=f"{key_prefix}_cert_dl_pdf",
+        )
+    elif st.session_state.get(ss_docx):
+        err_msg = st.session_state.get(ss_pdf + "_err", "")
+        st.warning(f"PDF conversion failed — downloading as Word document instead.\n\n`{err_msg}`" if err_msg else "PDF conversion failed — downloading as Word document instead.")
+        st.download_button(
+            label="\u2b07\ufe0f  Download Certificate DOCX",
+            data=st.session_state[ss_docx],
+            file_name=f"Live_Project_Certificate_{st.session_state[ss_name]}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            key=f"{key_prefix}_cert_dl_docx",
+        )
+
+
 def render_offer_letter_form(role_title: str, template_path: str, key_prefix: str):
     """Reusable form for any offer letter type."""
     st.markdown(f"Fill in the candidate details below to generate a personalised **{role_title}** offer letter as a PDF.")
@@ -784,15 +976,16 @@ with hdr_right:
         st.rerun()
     st.markdown('</div>', unsafe_allow_html=True)
 
-# Show email composer OR the 4 document tabs
+# Show email composer OR the 5 document tabs
 if st.session_state["show_email"]:
     render_email_form()
 else:
-    tab1, tab2, tab3, tab4 = st.tabs([
+    tab1, tab2, tab3, tab4, tab5 = st.tabs([
         "📊 Offer – Equity Research",
         "📣 Offer – Marketing",
         "🎓 Certificate – Equity Research",
         "🎓 Certificate – Marketing",
+        "🧪 Live Project – Equity Research",
     ])
 
     with tab1:
@@ -821,6 +1014,13 @@ else:
             role_title="Marketing Intern",
             template_path=MARKETING_CERT_TEMPLATE_PATH,
             key_prefix="cert_marketing",
+        )
+
+    with tab5:
+        render_live_project_cert_form(
+            role_title="Equity Research Analyst",
+            template_path=EQUITY_LIVE_PROJECT_CERT_TEMPLATE_PATH,
+            key_prefix="cert_live_equity",
         )
 
 st.markdown('</div>', unsafe_allow_html=True)
